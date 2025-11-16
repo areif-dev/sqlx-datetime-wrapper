@@ -187,11 +187,127 @@ impl DateTimeWrapper {
 
 #[cfg(test)]
 mod tests {
+    use chrono::{TimeZone, Utc};
+    use sqlx::SqlitePool;
+
     use super::*;
 
+    async fn setup_test_db() -> SqlitePool {
+        let create_stmt = r"create table if not exists Test (
+            id integer primary key autoincrement,
+            starts_at text not null,
+            ends_at text not null
+        );";
+        let pool = SqlitePool::connect(":memory:").await.unwrap();
+        sqlx::query(create_stmt).execute(&pool).await.unwrap();
+        pool
+    }
+
     #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
+    fn test_is_some() {
+        let some_good_str = DateTimeWrapper::from(Some(String::from("2026-09-15T13:13:00+00:00")));
+        let some_bad_str = DateTimeWrapper::from(Some(String::from("2025-10-11")));
+        let none = DateTimeWrapper::from(None);
+        assert!(some_good_str.is_some());
+        assert!(!some_bad_str.is_some());
+        assert!(!none.is_some());
+    }
+
+    #[test]
+    fn test_is_none() {
+        let some_good_str = DateTimeWrapper::from(Some(String::from("2009-12-19T00:00+00:00")));
+        let some_bad_str = DateTimeWrapper::from(Some(String::from("2011-11-11T11:11")));
+        let none = DateTimeWrapper::from(None);
+        assert!(!some_good_str.is_none());
+        assert!(!some_bad_str.is_none());
+        assert!(none.is_none());
+    }
+
+    #[test]
+    fn test_is_err() {
+        let some_good_str = DateTimeWrapper::from(Some(String::from("2000-01-01T14:23:00+10:00")));
+        let some_bad_str = DateTimeWrapper::from(Some(String::from("2011-11-11T11:11")));
+        let none = DateTimeWrapper::from(None);
+        assert!(!some_good_str.is_err());
+        assert!(some_bad_str.is_err());
+        assert!(!none.is_err());
+    }
+
+    #[test]
+    fn test_from_opt_str() {
+        let some_good_str = DateTimeWrapper::from(Some(String::from("2025-11-14T12:23:00-04:00")));
+        let some_bad_str = DateTimeWrapper::from(Some(String::from("REEE")));
+        let none = DateTimeWrapper::from(None);
+        assert_eq!(
+            some_good_str,
+            DateTimeWrapper::Some(
+                DateTime::parse_from_rfc3339("2025-11-14T12:23:00-04:00").unwrap()
+            )
+        );
+        assert!(some_bad_str.is_err());
+        assert!(none.is_none());
+    }
+
+    #[test]
+    fn test_from_str() {
+        let good = DateTimeWrapper::from_str("2025-11-11T11:11:11-00:00");
+        let bad = DateTimeWrapper::from_str("jlkadjfalk");
+        assert_eq!(
+            good,
+            Ok(DateTimeWrapper::Some(
+                Utc.with_ymd_and_hms(2025, 11, 11, 11, 11, 11)
+                    .unwrap()
+                    .into()
+            ))
+        );
+        assert!(bad.unwrap().is_err());
+    }
+
+    #[test]
+    fn test_good_unwrap() {
+        let good = DateTimeWrapper::Some(
+            Utc.with_ymd_and_hms(2025, 10, 10, 10, 10, 10)
+                .unwrap()
+                .into(),
+        );
+        assert_eq!(
+            good.unwrap(),
+            Utc.with_ymd_and_hms(2025, 10, 10, 10, 10, 10).unwrap()
+        );
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_bad_unwrap() {
+        let bad = DateTimeWrapper::Err(WrapperError::ParseError(String::from("REEE")));
+        bad.unwrap();
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_none_unwrap() {
+        let bad = DateTimeWrapper::None;
+        bad.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_db_conversions() {
+        let pool = setup_test_db().await;
+        let start = DateTimeWrapper::from_str("2025-11-11T11:11:11-04:00").unwrap();
+        let end = DateTimeWrapper::from_str("2025-11-12T23:11:11-04:00").unwrap();
+        sqlx::query("insert into Test (starts_at, ends_at) values (?, ?)")
+            .bind(&start)
+            .bind(&end)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let value: Vec<(i64, DateTimeWrapper, DateTimeWrapper)> =
+            sqlx::query_as("select * from Test;")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+
+        assert_eq!(vec![(1, start, end)], value);
     }
 }
