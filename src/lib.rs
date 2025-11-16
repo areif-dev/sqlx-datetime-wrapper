@@ -7,7 +7,7 @@ use sqlx::{
     types::chrono::{DateTime, FixedOffset},
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum WrapperError {
     ParseError(String),
 }
@@ -20,7 +20,7 @@ impl std::fmt::Display for WrapperError {
 
 impl std::error::Error for WrapperError {}
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum DateTimeWrapper {
     Some(DateTime<FixedOffset>),
     Err(WrapperError),
@@ -119,6 +119,69 @@ impl Type<Sqlite> for DateTimeWrapper {
 impl From<DateTime<FixedOffset>> for DateTimeWrapper {
     fn from(value: DateTime<FixedOffset>) -> Self {
         DateTimeWrapper::Some(value)
+    }
+}
+
+impl DateTimeWrapper {
+    /// Consumes `self` and returns the underlying [`DateTime<FixedOffset>`] if `self` is `Some`.
+    /// Panics if `self` is `Err` or `None`
+    pub fn unwrap(self) -> DateTime<FixedOffset> {
+        match self {
+            DateTimeWrapper::Some(d) => d,
+            DateTimeWrapper::Err(e) => {
+                panic!(
+                    "called `DateTimeWrapper::unwrap() on an `Err` value {:?}",
+                    e
+                );
+            }
+            DateTimeWrapper::None => {
+                panic!("called `DateTimeWrapper::unwrap()` on a `None` value");
+            }
+        }
+    }
+
+    /// Consumes `self` and returns the underlying [`WrapperError`] if `self` is `Err`. Panics if
+    /// `self` is not `Err`
+    pub fn unwrap_err(self) -> WrapperError {
+        match self {
+            DateTimeWrapper::Some(d) => {
+                panic!(
+                    "called `DateTimeWrapper::unwrap_err()` on a `Some` value {:?}",
+                    d
+                );
+            }
+            DateTimeWrapper::None => {
+                panic!("called `DateTimeWrapper::unwrap_err()` on a `None` value");
+            }
+            DateTimeWrapper::Err(e) => e,
+        }
+    }
+
+    /// `true` if `self` contains a valid [`DateTime`]. `false` if `self` is
+    /// [`DateTimeWrapper::None`] or [`DateTimeWrapper::Err`]
+    pub fn is_some(&self) -> bool {
+        match self {
+            DateTimeWrapper::Some(_) => true,
+            _ => false,
+        }
+    }
+
+    /// `true` if `self` is [`DateTimeWrapper::None`]. `false` if `self` contains a
+    /// valid [`DateTime`] or is [`DateTimeWrapper::Err`]
+    pub fn is_none(&self) -> bool {
+        match self {
+            DateTimeWrapper::None => true,
+            _ => false,
+        }
+    }
+
+    /// `true` if `self` is [`DateTimeWrapper::Err`]. `false` if `self` contains a
+    /// valid [`DateTime`] or is [`DateTimeWrapper::None`]
+    pub fn is_err(&self) -> bool {
+        match self {
+            DateTimeWrapper::Err(_) => true,
+            _ => false,
+        }
     }
 }
 
